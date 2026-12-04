@@ -1887,11 +1887,17 @@ function openBlockEditor(block, getSessionId, prefs, docOverride) {
     prefer = picked === 'live' || picked === 'disk' ? picked : 'auto'
     renderMatch()
   })
-  targetRow.append(modeSel)
+  // 写入方式单独占一行：和目标下拉挤在同一行时，两个 select 的固有宽度相加
+  // 会顶出编辑器右边界（flex 项的 min-width 默认是 auto，缩不到内容宽以下），
+  // 真机上表现为「自动」下拉跑到编辑框外面。放在目标行下面，随后的编辑框
+  // 与按钮行自然下移，不需要额外偏移。
+  const modeRow = doc.createElement('div')
+  modeRow.className = 'rf3-row'
+  modeRow.append(modeSel)
 
   row.append(status, spacer, refresh, historyBtn, reset, cancel, saveLocal, saveRecord)
   renderMatch()
-  wrap.append(...head, targetRow, area, lineagePanel, row)
+  wrap.append(...head, targetRow, modeRow, area, lineagePanel, row)
 
   block.append(wrap)
   try { area.focus() } catch { /* 忽略 */ }

@@ -59,7 +59,11 @@ const CSS = `
   background:color-mix(in srgb, currentColor 4%, transparent);
   position:relative;z-index:6;
 }
+/* box-sizing 必须显式写：宿主的 CSS 不保证给我们 border-box，
+   一旦是默认的 content-box，width:100% 之外再加 10px×2 内边距与 2px 边框，
+   编辑框右边缘就会顶出编辑器（左侧贴着，所以只有右边溢出）。 */
 .rf3-editor textarea{
+  box-sizing:border-box;
   width:100%;min-height:120px;resize:vertical;
   padding:8px 10px;border-radius:8px;
   border:1px solid color-mix(in srgb, currentColor 20%, transparent);
@@ -75,7 +79,7 @@ const CSS = `
    也能选中——它们走 seq+blockIndex 寻址，不依赖 DOM 形状。 */
 .rf3-targets{display:flex;gap:6px;align-items:center}
 .rf3-select{
-  flex:1 1 auto;max-width:100%;
+  flex:1 1 auto;max-width:100%;min-width:0;
   height:24px;padding:0 6px;border-radius:6px;
   border:1px solid color-mix(in srgb, currentColor 20%, transparent);
   background:color-mix(in srgb, currentColor 3%, transparent);
@@ -93,6 +97,27 @@ const CSS = `
   color:inherit;font:inherit;font-size:11px;
 }
 .rf3-mode:focus-visible{outline:2px solid color-mix(in srgb, currentColor 45%, transparent);outline-offset:1px}
+
+/* 原生下拉列表是浏览器自己画的浮层，**不继承**我们给 select 的底色，
+   但 option 的文字色会从 select 继承（color:inherit）——深色主题下就变成
+   「系统浅底 + 我们的浅字」，白字白底看不见。
+   两层一起修：
+   1. 跟随宿主的暗色标记。宿主从不用 color-scheme 声明主题，而是用
+      body[data-ds-dark-theme] 切换整套令牌（见 dsh-client-ui-theme 的
+      design-platform.css），所以原生浮层永远按 UA 默认的浅色绘制——
+      这里把同一个信号翻译成 color-scheme，浮层底色/选中条/滚动条才会跟着变；
+   2. option 显式上色，取宿主主题令牌（浮层底色 / 主文字色），浅色主题自动
+      跟随；宿主没有这两个令牌时退回 Canvas / CanvasText 这对系统色，
+      保证任何情况下都是「同底同字」的可读组合。 */
+.rf3-select,
+.rf3-mode{color-scheme:light}
+body[data-ds-dark-theme] .rf3-select,
+body[data-ds-dark-theme] .rf3-mode{color-scheme:dark}
+.rf3-select option,
+.rf3-mode option{
+  background-color:var(--dsw-alias-bg-overlay, Canvas);
+  color:var(--dsw-alias-label-primary, CanvasText);
+}
 
 /* 状态行：定位结果与写入结果都走这里。
    v1 的 .rf-primary / .rf-danger 是**类选择器**，而代码设的是 data-* 属性，
@@ -3841,11 +3866,17 @@ function openBlockEditor(block, getSessionId, prefs, docOverride) {
     prefer = picked === 'live' || picked === 'disk' ? picked : 'auto'
     renderMatch()
   })
-  targetRow.append(modeSel)
+  // 写入方式单独占一行：和目标下拉挤在同一行时，两个 select 的固有宽度相加
+  // 会顶出编辑器右边界（flex 项的 min-width 默认是 auto，缩不到内容宽以下），
+  // 真机上表现为「自动」下拉跑到编辑框外面。放在目标行下面，随后的编辑框
+  // 与按钮行自然下移，不需要额外偏移。
+  const modeRow = doc.createElement('div')
+  modeRow.className = 'rf3-row'
+  modeRow.append(modeSel)
 
   row.append(status, spacer, refresh, historyBtn, reset, cancel, saveLocal, saveRecord)
   renderMatch()
-  wrap.append(...head, targetRow, area, lineagePanel, row)
+  wrap.append(...head, targetRow, modeRow, area, lineagePanel, row)
 
   block.append(wrap)
   try { area.focus() } catch { /* 忽略 */ }
