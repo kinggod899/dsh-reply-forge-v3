@@ -21,7 +21,8 @@
 
 来源：社区贡献 PR #20（@yuanzhoulv-314）。原 PR 因 main 重写历史无共同祖先无法
 直接合并而被关闭，本次从当前 main cherry-pick 重做（保留原作者署名）并补 2 条
-回归钉子（client 96 → 98，测试总数 423 → 425）。
+回归钉子（client 96 → 98，测试总数 423 → 425）。重做 PR：
+https://github.com/kinggod899/dsh-reply-forge-v3/pull/21
 
 ## v3.4.2（2026-10-26）
 
