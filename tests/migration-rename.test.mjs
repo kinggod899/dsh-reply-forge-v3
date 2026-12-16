@@ -25,7 +25,8 @@
 // 运行：node tests/migration-rename.test.mjs
 //       DSH_APP_ROOT=<DSH安装根> node tests/migration-rename.test.mjs
 import assert from 'node:assert/strict'
-import { findHostPackage, findHostSessionPackage, toFileUrl } from './host-pkg.mjs'
+import { findHostPackage, toFileUrl } from './host-pkg.mjs'
+import { loadHostSessionKit } from './host-session-kit.mjs'
 import { buildPatchData } from '../src/patch-event.mjs'
 import { patchProjection, patchProjections } from '../.dsh-plugin/server/patch.mjs'
 
@@ -34,8 +35,8 @@ function test(name, fn) { tests.push({ name, fn }) }
 
 const catalogPkg = findHostPackage('dsh-session-format-catalog')
 const v3CodecPkg = findHostPackage('dsh-session-format-v2-to-v3')
-const sessionPkg = findHostSessionPackage()
-if (catalogPkg === null || v3CodecPkg === null || sessionPkg === null) {
+const kit = await loadHostSessionKit()
+if (catalogPkg === null || v3CodecPkg === null || kit === null) {
   console.log('  SKIP  找不到宿主 codec 包（dsh-session-format-catalog / dsh-session-format-v2-to-v3 / dsh-session），跳过迁移回归测试')
   console.log('        （设 DSH_APP_ROOT 指向 DSH 安装根可强制启用）\n')
   console.log('全部通过（0 项执行，已跳过）')
@@ -46,7 +47,6 @@ console.log('  v3 codec：' + v3CodecPkg + '\n')
 
 const { createSessionFormatCatalogWithChildren } = await import(toFileUrl(catalogPkg))
 const { releasedV3SessionFormatCodec } = await import(toFileUrl(v3CodecPkg))
-const { Session, SessionId, SessionLogOffset } = await import(toFileUrl(sessionPkg))
 
 const SESSION_ID = 'session-rf3-migration'
 const T0 = 1700000000000
@@ -120,14 +120,7 @@ function migrateV3ToV4(events) {
 
 /** 把迁移后的 v4 事件流喂回真 Session 折叠，返回模型可见的助手消息。 */
 function foldAssistant(artifact, projections) {
-  const session = Session.fromRestore(
-    SessionId(SESSION_ID),
-    artifact.events,
-    artifact.header,
-    SessionLogOffset(artifact.inheritedEventCount ?? 0),
-    'shared-frozen',
-    projections,
-  )
+  const session = kit.restoreSession({ id: SESSION_ID, seed: artifact.events, header: artifact.header, inheritedEventCount: artifact.inheritedEventCount ?? 0, projections })
   return session.deriveMessages().filter(m => m?.role === 'assistant')[0] ?? null
 }
 

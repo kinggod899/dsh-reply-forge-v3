@@ -38,6 +38,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { findHostPackage, toFileUrl, knownInstallRoots } from '../tests/host-pkg.mjs'
+import { loadHostSessionKit } from '../tests/host-session-kit.mjs'
 import { anchorRequire } from '../src/checkout.mjs'
 import { PATCH_EVENT_TYPE, isPatchEventType, buildPatchData } from '../src/patch-event.mjs'
 import { patchProjections } from '../.dsh-plugin/server/patch.mjs'
@@ -81,16 +82,18 @@ export function loadBaseline(repoRoot) {
  * 只做字符串判定（构造带 cordis ctx 的 SessionStore 成本过高）；结构变化时
  * 退回 WARN 交人工复核，不误报 FAIL。
  *
- * @param {string} src 宿主 dsh-session 的源码文本（lib/types/index.js + lib/index.js）
+ * @param {string} src 宿主会话包源码文本（0.2.x：dsh-session 的 lib/types/index.js + lib/index.js；
+ *                     0.3.x：dsh-session-store 的 lib/index.js + dsh-session 的 lib/index.js）
  * @returns {{level:'PASS'|'FAIL'|'WARN', detail:string}}
  */
 export function judgeLiveSessionProjectionSource(src) {
   if (typeof src !== 'string' || src.trim() === '') {
     return { level: 'WARN', detail: '读不到 dsh-session 源码，无法静态核验活会话投影来源——请人工确认 SessionStore.prepare 仍传 this.projections' }
   }
-  const calls = [...src.matchAll(/Session\.fromRestore\([^;]{0,400}/g)].map(m => m[0])
+  // 0.2.x 的活会话构造是 Session.fromRestore(...)；0.3.x 换成 Session.fromData(data, { mode, projections })。
+  const calls = [...src.matchAll(/Session\.(?:fromRestore|fromData)\([^;]{0,400}/g)].map(m => m[0])
   if (calls.length === 0) {
-    return { level: 'WARN', detail: '源码里没找到 Session.fromRestore 调用（结构可能已改），请人工确认活会话投影来源' }
+    return { level: 'WARN', detail: '源码里没找到 Session.fromRestore / Session.fromData 调用（结构可能已改），请人工确认活会话投影来源' }
   }
   const hardcoded = calls.filter(c => c.includes('currentSessionMessageProjections'))
   if (hardcoded.length > 0) {
@@ -101,7 +104,7 @@ export function judgeLiveSessionProjectionSource(src) {
   }
   const registered = calls.filter(c => c.includes('this.projections'))
   if (registered.length === 0) {
-    return { level: 'WARN', detail: `Session.fromRestore 有 ${calls.length} 处调用但没看到 this.projections，请人工确认投影来源` }
+    return { level: 'WARN', detail: `Session.fromRestore / fromData 有 ${calls.length} 处调用但没看到 this.projections，请人工确认投影来源` }
   }
   return { level: 'PASS', detail: `活会话恢复用注册表投影（this.projections，${registered.length} 处），硬编码冷读列表未侵入` }
 }
@@ -489,43 +492,57 @@ async function layerT0(baseline, ctx, opts) {
 async function layerT1(baseline, ctx) {
   const L = 'T1'
   const sessionPkg = findHostPackage('dsh-session')
+  const storePkg = findHostPackage('dsh-session-store')
   const persistPkg = findHostPackage('dsh-session-persistence')
   if (sessionPkg === null || persistPkg === null) {
     check(L, '契约面', 'FAIL', '宿主包解析失败（T0 应已定位）。T1 直接 import 宿主包，缺宿主 = FAIL——这正是 verify-host 与发行包测试的语义差')
     return
   }
-
+  // 0.3.x 把 Session / SessionStore / appendPluginRecord / pluginRecordOf 拆到新包
+  // dsh-session-store（dsh-session 变纯定义包）。按「有没有 dsh-session-store 包」
+  // 分流（能力探测，不硬编码版本号）；0.2.x 仍在 dsh-session。
+  const split = storePkg !== null
   const session = await import(toFileUrl(sessionPkg))
+  const store = split ? await import(toFileUrl(storePkg)) : session
   const persistence = await import(toFileUrl(persistPkg))
+  const api = { ...session, ...store }
+  const hostForm = split ? 'split：dsh-session-store（0.3.x）' : 'legacy：dsh-session（0.2.x）'
 
-  // a. dsh-session 导出面
+  // a. 会话包导出面（双形态合并面：SessionId/KNOWN 在 dsh-session，Session/SessionStore 在 dsh-session-store）
   const need = ['Session', 'SessionId', 'SessionLogOffset', 'SessionStore', 'KNOWN_SESSION_EVENT_TYPES', 'appendPluginRecord', 'pluginRecordOf']
-  const missing = need.filter(n => session[n] === undefined)
+  const missing = need.filter(n => api[n] === undefined)
   check(L, 'dsh-session 导出面', missing.length === 0 ? 'PASS' : 'FAIL',
-    missing.length === 0 ? `必需导出齐全（${need.length} 项）` : '缺失：' + missing.join(', '))
+    missing.length === 0 ? `必需导出齐全（${need.length} 项；${hostForm}）` : '缺失：' + missing.join(', '))
 
   // b. KNOWN_SESSION_EVENT_TYPES 仍含关键类型
-  const known = session.KNOWN_SESSION_EVENT_TYPES
+  const known = api.KNOWN_SESSION_EVENT_TYPES
   const wantTypes = baseline.contract.knownEventTypesInclude
   const lack = wantTypes.filter(t => !(known instanceof Set && known.has(t)))
   check(L, 'KNOWN_SESSION_EVENT_TYPES', lack.length === 0 ? 'PASS' : 'FAIL',
     lack.length === 0 ? `Set（${known instanceof Set ? known.size : '?'} 项）含 ${wantTypes.join(' / ')}` : `不含 ${lack.join(', ')}`)
 
   // c. SessionStore.registerMessageProjection（投影注册的唯一正门）
-  const hasReg = typeof session.SessionStore?.prototype?.registerMessageProjection === 'function'
+  const hasReg = typeof store.SessionStore?.prototype?.registerMessageProjection === 'function'
   const wantReg = baseline.contract.sessionStoreHasRegisterMessageProjection === true
   check(L, 'SessionStore.registerMessageProjection', hasReg === wantReg ? 'PASS' : 'FAIL',
     hasReg ? '原型方法在（同一类型只允许一个定义——双类型各注册一个正是按这条设计）' : '方法不见了（投影注册路径断了）')
 
   // d. plugin 记录专路（存在 → 提示评估迁移；当前不走这条路）
-  const hasPluginApi = typeof session.appendPluginRecord === 'function' && typeof session.pluginRecordOf === 'function'
+  const hasPluginApi = typeof api.appendPluginRecord === 'function' && typeof api.pluginRecordOf === 'function'
   const wantPluginApi = baseline.contract.pluginRecordApiPresent === true
   check(L, 'plugin 记录 API（appendPluginRecord/pluginRecordOf）', hasPluginApi === wantPluginApi ? 'PASS' : 'WARN',
     hasPluginApi ? '已导出；宿主文档限 packages/experimental 调用，当前不走——留作评估' : '未导出（与基线一致）')
 
+  // e/f 的会话构造走双形态套件（0.2.x Session.create；0.3.x checkSessionLog + ArraySessionData + Session.fromData）
+  const sessionKit = await loadHostSessionKit()
+  if (sessionKit === null) {
+    check(L, '宿主会话套件', 'FAIL', '解析不到 dsh-session / dsh-session-store（会话构造与投影注册均依赖它）')
+    return
+  }
+
   // e. 功能：Session.append 接受第三参 surfaceOp（遮蔽类写法的前提）
   try {
-    const s = session.Session.create(session.SessionId('session-verify-host-t1'), [], undefined, session.SessionLogOffset(0), [])
+    const s = sessionKit.makeMemorySession({ id: 'session-verify-host-t1' })
     s.append('system/message', {
       turn: 0, step: 0,
       message: { id: 'm-sys', role: 'system', source: { kind: 'system-prompt' }, content: [{ type: 'text', text: 'SYS' }] },
@@ -548,7 +565,7 @@ async function layerT1(baseline, ctx) {
 
   // f. 功能：未知类型事件 append 直通（live.mjs 的 session.append(type, data) 同款形状）
   try {
-    const s = session.Session.create(session.SessionId('session-verify-host-t1b'), [], undefined, session.SessionLogOffset(0), [])
+    const s = sessionKit.makeMemorySession({ id: 'session-verify-host-t1b' })
     const p = s.append(PATCH_EVENT_TYPE, buildPatchData([{ seq: 0, blockIndex: 0, kind: 'text', text: 'x' }]))
     check(L, '未知类型事件 append 直通', Number.isInteger(p?.seq) ? 'PASS' : 'FAIL',
       Number.isInteger(p?.seq) ? `${PATCH_EVENT_TYPE} 无选项 append 落到 seq=${p.seq}（在线写依赖这条）` : 'append 没返回合法 seq')
@@ -606,11 +623,16 @@ async function layerT1(baseline, ctx) {
   // 若也被换成硬编码列表，模型侧就再也不采信伪造了——必须报警。
   let liveSrc = ''
   // findHostPackage 返回的是 `lib/index.js` 的**文件**路径，包根要往上退两级。
-  const sessionPkgDir = path.dirname(path.dirname(sessionPkg))
-  for (const rel of ['lib/types/index.js', 'lib/index.js']) {
-    const file = path.join(sessionPkgDir, rel)
-    if (existsSync(file) === false) continue
-    try { liveSrc += readFileSync(file, 'utf8') } catch { /* 换下一个 */ }
+  // 0.3.x 的活会话构造（SessionStore.prepare → Session.fromData）在 dsh-session-store 里，
+  // dsh-session 只剩定义与校验——两包源码都读进来一起判。
+  const srcPkgs = split ? [storePkg, sessionPkg] : [sessionPkg]
+  for (const entry of srcPkgs) {
+    const pkgDir = path.dirname(path.dirname(entry))
+    for (const rel of ['lib/types/index.js', 'lib/index.js']) {
+      const file = path.join(pkgDir, rel)
+      if (existsSync(file) === false) continue
+      try { liveSrc += readFileSync(file, 'utf8') } catch { /* 换下一个 */ }
+    }
   }
   const liveVerdict = judgeLiveSessionProjectionSource(liveSrc)
   check(L, '活会话投影来源（核心采信底座）', liveVerdict.level, liveVerdict.detail)

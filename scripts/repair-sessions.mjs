@@ -29,7 +29,8 @@ import readline from 'node:readline'
 import path from 'node:path'
 import { findSessionFile, sessionsRootDefault } from '../src/session-log.mjs'
 import { diagnoseFile, repairFile } from '../src/session-repair.mjs'
-import { findHostPackage, findHostSessionPackage, toFileUrl } from '../tests/host-pkg.mjs'
+import { findHostPackage, toFileUrl } from '../tests/host-pkg.mjs'
+import { loadHostSessionKit } from '../tests/host-session-kit.mjs'
 
 // ── 参数解析 ────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2)
@@ -48,16 +49,17 @@ let KNOWN_SESSION_EVENT_TYPES = null
 let validateStoredEvents = null
 let coldRestore = null
 try {
-  const sessionPkg = findHostSessionPackage()
   const persistencePkg = findHostPackage('dsh-session-persistence')
-  if (sessionPkg !== null && persistencePkg !== null) {
-    const s = await import(toFileUrl(sessionPkg))
+  const sessionKit = await loadHostSessionKit()
+  if (persistencePkg !== null && sessionKit !== null) {
     const p = await import(toFileUrl(persistencePkg))
-    KNOWN_SESSION_EVENT_TYPES = s.KNOWN_SESSION_EVENT_TYPES
+    KNOWN_SESSION_EVENT_TYPES = sessionKit.KNOWN_SESSION_EVENT_TYPES
     validateStoredEvents = p.validateStoredEvents
+    // 冷恢复按宿主形态分流（0.2.x Session.fromRestore；0.3.x checkSessionLog +
+    // ArraySessionData + Session.fromData），统一走 tests/host-session-kit.mjs。
     coldRestore = (header, events) => {
       try {
-        const bare = s.Session.fromRestore(s.SessionId(header.id), events, header, s.SessionLogOffset(0), 'shared-frozen', [])
+        const bare = sessionKit.restoreSession({ id: header.id, seed: events, header, projections: [] })
         bare.deriveMessages()
         return { ok: true }
       } catch (error) {

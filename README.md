@@ -234,15 +234,16 @@ node tests/session-repair.test.mjs  # 受损会话修复工具
 node tests/build.test.mjs
 node tests/session-anatomy.test.mjs
 node tests/verify-host.test.mjs  # 升级自检脚本自身（asar 配方 / 基线比对 / 输出解析）
+node tests/check-host-compat.test.mjs  # 升级前兼容性扫描脚本自身（判定规则 / exports 解析 / CLI）
 ```
 
-共 **425 项 / 17 套**（含 P0 的 `ignorable` 29 项、`persistence` 真宿主闭环 5 项、
+共 **443 项 / 18 套**（含 P0 的 `ignorable` 29 项、`persistence` 真宿主闭环 5 项、
 `session-repair` 15 项、v3.4 的 `lineage` 22 项、v3.4.1 的 `migration-rename` 5 项、
-升级自检自身 `verify-host` 21 项）。
+升级自检自身 `verify-host` 23 项、升级前兼容性扫描 `check-host-compat` 16 项）。
 其中 **31 项**（`projection` 18 + `migration-rename` 5 + `persistence` 5 +
 `ignorable` 3）需要本机装有宿主包 `@deepseek-ai/dsh-session` 及 codec 链——找不到就 SKIP、不计失败
-（此态执行 394 项），所以发行包在没装 DSH 的机器上也能跑绿；装了宿主的机器上才是
-完整 425 项全跑。
+（此态执行 412 项），所以发行包在没装 DSH 的机器上也能跑绿；装了宿主的机器上才是
+完整 443 项全跑。
 跑法：逐个 `node tests/<文件>`，或 `node --test "tests/*.test.mjs"` 看总门禁。改过
 `.dsh-plugin/client/*.mjs` 后必须重跑 `node scripts/build-client.mjs`（自研内联器，
 零依赖 / 无 JSX / 无 export default），`build.test.mjs` 会校验产物与源码一致。
@@ -260,6 +261,22 @@ node scripts/verify-host.mjs --live   # + T3 活体 CDP
 
 版本与发布时钉住的 `host-baseline.json` 不一致 → WARN（通常无害，登记新基线即可）；
 任一层不过 → FAIL，退出码 1。完整说明见 [使用说明.md](./使用说明.md) 第七节。
+
+### DSH 升级前兼容性扫描
+
+升级前先扫一遍「本机已装插件里哪些会被新宿主拒绝 / 运行时炸」：
+
+```bash
+node scripts/check-host-compat.mjs --target 0.3.0
+node scripts/check-host-compat.mjs --target 0.3.0-rc.2 --dsh-root <隔离安装根或提取根>
+```
+
+判定规则与宿主 `evaluatePluginCompatibility` 对齐（`engines.dsh` 优先，否则看
+`@deepseek-ai/dsh*` peer；`includePrerelease=true`；profile 根的 `compatibility.json`
+可豁免），列出不兼容清单、原因与涉及版本；给 `--dsh-root` / `--host-packages`
+时再做静态导入扫描（已移除的 `exports` 子路径、缺失的导出符号、0.3.x 已移除的
+`Session.create` / `fromRestore` 调用）。`--json` 机器可读；退出码 1 = 有插件会挂。
+`--help` 看全部参数。
 
 ### 构建守卫与备选后端
 

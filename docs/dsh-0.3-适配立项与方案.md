@@ -95,3 +95,46 @@
 - 源码对照：`%TEMP%\dsh030pkgs\<pkg>`（逐包 tarball 解压，与 `E:/game/DeepSeekHarness/resources/app/dsh/node_modules/@deepseek-ai` 对照）。
 - 0.3.0 实跑：`DSH_APP_ROOT=%TEMP%\dsh030 node scripts/verify-host.mjs`。
 - 插件扫描脚本：`%TEMP%\dsh030pkgs\scan-plugins.mjs`、`precise-scan.mjs`、`judge.mjs`。
+
+## 10. 前期准备执行记录（2026-12-16，分支 `feat/dsh-0.3-compat-prep`，未合并）
+
+按「先立项、不升级、前期工作做好」的要求，完成了两件可选前期工作：
+
+1. **W1–W4 双形态适配代码（已写出并跑通 0.2.2-rc.5 门禁）**
+   - 新增 `tests/host-session-kit.mjs`：按「宿主有没有 `dsh-session-store` 包」探测形态
+     （legacy 0.2.x / split 0.3.x），统一提供会话构造（`makeMemorySession` /
+     `restoreSession`）与持久化栈装配（`installStack` / `preparePersistedSession`）。
+   - 改造 `tests/projection.test.mjs`、`tests/migration-rename.test.mjs`、
+     `tests/persistence.test.mjs`、`scripts/verify-host.mjs`、`scripts/repair-sessions.mjs`。
+   - `scripts/verify-host.mjs`：导出面检查合并双形态来源；`judgeLiveSessionProjectionSource`
+     识别 `Session.fromRestore` 与 `Session.fromData`（0.3.x 形态）；
+     套件 `verify-host.test.mjs` 21 → 23 项（新增 0.3.x 形态 PASS/FAIL 用例）。
+   - 0.2.2-rc.5 全量门禁：`build-client --check` OK、`lint-flat` 0 ERROR / 0 WARN、
+     18 套 / 443 项全过、`verify-host` PASS 18 / WARN 9 / FAIL 0。
+   - 0.3.0-rc.2 隔离实测：`verify-host` PASS 15 / WARN 9 / FAIL 1——T1 契约面全部 PASS
+     （导出面 split 形态、会话构造、投影注册、活会话投影来源、projection 18 /
+     ignorable 29 / migration-rename 5 全过）；唯一 FAIL 是 `persistence` 套件 5 项：
+     隔离目录 `koffi` 依赖缺失导致落盘失败（Windows durable rename 需要，属环境不全，
+     非适配代码问题）。待隔离环境补全后复测。
+
+2. **兼容性扫描脚本收进 `scripts/check-host-compat.mjs`**
+   - 判定规则对齐宿主 `dsh-app-boot` 的 `evaluatePluginCompatibility`：`engines.dsh`
+     优先（字符串或 `{ dsh: range }`），否则 `peerDependencies` 里 `@deepseek-ai/dsh`
+     与 `@deepseek-ai/dsh-*`；`semver.satisfies(..., { includePrerelease: true })`；
+     `compatibility.json` 豁免。
+   - 可选静态导入扫描（`--dsh-root` / `--host-packages`）：目标宿主缺失包（仅完整索引时
+     提示）、`exports` 已移除子路径（fail）、`dsh-session` 缺失导出符号（fail）、
+     0.3.x 已移除的 `Session.create` / `fromRestore` 调用（fail，split 形态才启用）。
+   - 参数：`--profile` / `--target` / `--dsh-root` / `--host-packages` / `--only` /
+     `--json` / `--verbose`；退出码 1 = 有插件会挂。
+   - 本机实测：0.2.2-rc.5 → 38 个依赖全兼容、0 必挂（8 个 `dsh-client-ui-primitives`
+     缺失提示，非阻塞）；0.3.0-rc.2 → 不兼容 11 个、必挂静态风险 1 个
+     （dsh-better-sidebar 导入 `@deepseek-ai/dsh-session/surface`），与手工精确扫描一致。
+   - 配套单测 `tests/check-host-compat.test.mjs` 16 项（判定规则、exports/符号解析、
+     豁免、静态扫描、CLI 冒烟；本机无 semver 时版本判定用例自动 SKIP）。
+
+3. **下一步（等 0.3.0 正式版）**
+   - 用正式版隔离安装/提取树跑 `verify-host` + 4 个门控套件 + `check-host-compat --target 0.3.0`；
+   - 补齐 `koffi` 后复测 `persistence` 套件；
+   - 做路由 auth 真机验证、SQLite 限制说明、前端 DOM 复核（W5–W8）；
+   - 全部通过后合并 `feat/dsh-0.3-compat-prep` 并登记 `host-baseline.json`。

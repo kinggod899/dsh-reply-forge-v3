@@ -24,6 +24,27 @@
 回归钉子（client 96 → 98，测试总数 423 → 425）。重做 PR：
 https://github.com/kinggod899/dsh-reply-forge-v3/pull/21
 
+### DSH 0.3 适配前期准备（独立分支，暂不合并）
+
+为等 0.3.0 正式版落地时「只需验证、不用从零写」，先把双形态适配代码与兼容性扫描
+工具做出来（分支 `feat/dsh-0.3-compat-prep`，**不合并**；当前宿主 0.2.2-rc.5 门禁全绿）：
+
+- **新增 `tests/host-session-kit.mjs`**：宿主会话接口的双形态适配层（能力探测：
+  有没有 `dsh-session-store` 包）。0.2.x 走 `Session.create` / `Session.fromRestore`；
+  0.3.x 走 `checkSessionLog` + `ArraySessionData` + `Session.fromData`，持久化栈多挂
+  `dsh-session-data-persisted`（`ctx.sessionData.create` → `sessions.prepare(data, {mode})`）。
+- **`tests/projection` / `tests/migration-rename` / `tests/persistence`** 改用该 kit；
+  **`scripts/verify-host.mjs`** 的导出面/会话构造/活会话投影来源判定按形态分流
+  （识别 `Session.fromData(... { projections: this.projections })`）；
+  **`scripts/repair-sessions.mjs`** 的冷恢复改走 kit。
+- **新增 `scripts/check-host-compat.mjs`**：宿主升级前兼容性扫描——按宿主
+  `evaluatePluginCompatibility` 同规则（`engines.dsh` 优先，否则 `@deepseek-ai/dsh*` peer；
+  `includePrerelease=true`；`compatibility.json` 豁免）判定本机已装插件，可选静态导入
+  扫描（已移除 `exports` 子路径、缺失导出符号、0.3.x 已移除调用）。参数化
+  `--profile` / `--target` / `--dsh-root` / `--host-packages` / `--json`。
+- 测试：新增 `check-host-compat` 16 项；`verify-host` 自身 21 → 23 项（0.3.x 形态
+  判定用例）；总数 425 → 443 项 / 18 套。
+
 ## v3.4.2（2026-10-26）
 
 ### 「明明是正常的伪造，刷新就恢复了」——修的是显示层，模型侧一直是好的

@@ -242,16 +242,18 @@ node tests/session-repair.test.mjs  # damaged-session repair tool
 node tests/build.test.mjs
 node tests/session-anatomy.test.mjs
 node tests/verify-host.test.mjs  # the upgrade self-check itself (asar recipe / baseline compare / output parsing)
+node tests/check-host-compat.test.mjs  # pre-upgrade compatibility scan itself (rules / exports parsing / CLI)
 ```
 
-**425 assertions in 17 suites** — including P0's `ignorable` (29), the real-host
+**443 assertions in 18 suites** — including P0's `ignorable` (29), the real-host
 persistence loop (5), `session-repair` (15), v3.4's `lineage` (22), v3.4.1's
-`migration-rename` (5) and the upgrade self-check's own `verify-host` (21).
+`migration-rename` (5), the upgrade self-check's own `verify-host` (23) and the
+pre-upgrade compatibility scan `check-host-compat` (16).
 **31 of them** (`projection` 18 + `migration-rename` 5 +
 `persistence` 5 + `ignorable` 3) need the host package `@deepseek-ai/dsh-session`
 and its codec chain installed; without it they SKIP (not fail), so the release
-zip stays green on machines without DSH (394 assertions execute in that mode) — with a
-host present, all 425 run.
+zip stays green on machines without DSH (412 assertions execute in that mode) — with a
+host present, all 443 run.
 Or just run the gate:
 
 ```bash
@@ -279,6 +281,23 @@ node scripts/verify-host.mjs --live   # + T3 live CDP
 Version drift from the pinned `host-baseline.json` → WARN (usually harmless — just
 register the new baseline); any failed layer → FAIL with exit code 1. Full walkthrough
 in [使用说明.md](./使用说明.md) §7 (Chinese).
+
+### Compatibility scan before a DSH upgrade
+
+Scan installed plugins **before** upgrading to see which ones the new host will refuse
+or crash on:
+
+```bash
+node scripts/check-host-compat.mjs --target 0.3.0
+node scripts/check-host-compat.mjs --target 0.3.0-rc.2 --dsh-root <isolated-install-root>
+```
+
+The version verdict follows the host's `evaluatePluginCompatibility` (`engines.dsh` wins,
+otherwise `@deepseek-ai/dsh*` peers; `includePrerelease=true`; the profile's
+`compatibility.json` exemptions apply). With `--dsh-root` / `--host-packages` it also runs
+a static import scan (removed `exports` subpaths, missing exported symbols, removed
+`Session.create` / `fromRestore` calls). `--json` for machines; exit code 1 = something
+will break. See `--help` for all flags.
 
 Two extra guards and one alternative backend:
 

@@ -14,29 +14,29 @@
 // 运行：node tests/projection.test.mjs
 //       DSH_SESSION_PKG=/path/to/dsh-session node tests/projection.test.mjs
 import assert from 'node:assert/strict'
-import { findHostSessionPackage, toFileUrl } from './host-pkg.mjs'
+import { loadHostSessionKit } from './host-session-kit.mjs'
 import { PATCH_EVENT_TYPE, PATCH_EVENT_TYPE_PLUGIN, buildPatchData } from '../src/patch-event.mjs'
 import { patchProjection, patchProjections } from '../.dsh-plugin/server/patch.mjs'
 
 const tests = []
 function test(name, fn) { tests.push({ name, fn }) }
 
-const pkg = findHostSessionPackage()
-if (pkg === null) {
+const kit = await loadHostSessionKit()
+if (kit === null) {
   console.log('  SKIP  找不到宿主 @deepseek-ai/dsh-session 包，跳过集成测试')
   console.log('        （设 DSH_SESSION_PKG 指向包目录可强制启用）\n')
   console.log('全部通过（0 项执行，已跳过）')
   process.exit(0)
 }
-console.log('  宿主包：' + pkg + '\n')
-const { Session, SessionId, SessionLogOffset } = await import(toFileUrl(pkg))
+console.log('  宿主包形态：' + kit.form + '\n')
+const { SessionId, SessionLogOffset } = kit
 
 const MODEL = { kind: 'model', provider: 'probe', model: 'probe' }
 const SYS = { kind: 'system-prompt' }
 
 /** 造一个只含一条助手消息的会话。 */
 function makeSession(projections = [patchProjection]) {
-  const s = Session.create(SessionId('session-rf3-test'), [], undefined, SessionLogOffset(0), projections)
+  const s = kit.makeMemorySession({ id: 'session-rf3-test', projections })
   s.append('system/message', { turn: 0, step: 0, message: { id: 'm-sys', role: 'system', source: SYS, content: [{ type: 'text', text: 'SYS' }] } }, { surfaceOp: 'append' })
   s.append('user/message', { id: 'm-u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '问题' }] }, { surfaceOp: 'append' })
   const a = s.append('assistant/message', {
@@ -121,7 +121,7 @@ test('全量回放（等价于重启 DSH）后伪造仍在', () => {
   const { session, assistantSeq } = makeSession()
   session.append(PATCH_EVENT_TYPE, buildPatchData([{ seq: assistantSeq, blockIndex: 1, kind: 'text', text: '伪造正文' }]))
   const seed = session.snapshotEvents()
-  const replayed = Session.fromRestore(SessionId('session-rf3-test'), seed, session.header, SessionLogOffset(0), 'shared-frozen', [patchProjection])
+  const replayed = kit.restoreSession({ id: 'session-rf3-test', seed, header: session.header, projections: [patchProjection] })
   assert.equal(assistantMessage(replayed).content[1].text, '伪造正文', '回放必须重现伪造')
 })
 
@@ -129,7 +129,7 @@ test('插件缺席（projection 未注册）→ 伪造静默失效，且不抛�
   const { session, assistantSeq } = makeSession()
   session.append(PATCH_EVENT_TYPE, buildPatchData([{ seq: assistantSeq, blockIndex: 1, kind: 'text', text: '伪造正文' }]))
   const seed = session.snapshotEvents()
-  const bare = Session.fromRestore(SessionId('session-rf3-test'), seed, session.header, SessionLogOffset(0), 'shared-frozen', [])
+  const bare = kit.restoreSession({ id: 'session-rf3-test', seed, header: session.header, projections: [] })
   assert.equal(assistantMessage(bare).content[1].text, '正文原文', '没有插件就退回原文')
 })
 
@@ -216,7 +216,7 @@ test('回归：键名写成 start/end 的 replace 必抛（本机宿主实测过
 
 /** 造一条带 replay 元数据的助手消息（形状照 deepseek-messages replayState v1）。 */
 function makeSessionWithReplay(projections = [patchProjection]) {
-  const s = Session.create(SessionId('session-rf3-replay'), [], undefined, SessionLogOffset(0), projections)
+  const s = kit.makeMemorySession({ id: 'session-rf3-replay', projections })
   s.append('system/message', { turn: 0, step: 0, message: { id: 'm-sys', role: 'system', source: SYS, content: [{ type: 'text', text: 'SYS' }] } }, { surfaceOp: 'append' })
   s.append('user/message', { id: 'm-u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '问题' }] }, { surfaceOp: 'append' })
   const a = s.append('assistant/message', {

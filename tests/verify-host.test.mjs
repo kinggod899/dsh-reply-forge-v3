@@ -285,6 +285,30 @@ test('活会话投影来源：源码读不到 / 没有 fromRestore → WARN（�
   assert.equal(noRegistry.level, 'WARN')
 })
 
+test('活会话投影来源（0.3.x 形态）：Session.fromData 传 this.projections → PASS', () => {
+  const src = `
+    prepare(data, options) {
+      const session = Session.fromData(data, {
+        mode: options.mode,
+        projections: this.projections
+      });
+      return session;
+    }`
+  const v = judgeLiveSessionProjectionSource(src)
+  assert.equal(v.level, 'PASS')
+  assert.match(v.detail, /this\.projections/)
+})
+
+test('活会话投影来源（0.3.x 形态）：Session.fromData 改用硬编码列表 → FAIL', () => {
+  const src = `
+    prepare(data, options) {
+      return Session.fromData(data, { mode: options.mode, projections: currentSessionMessageProjections });
+    }`
+  const v = judgeLiveSessionProjectionSource(src)
+  assert.equal(v.level, 'FAIL')
+  assert.match(v.detail, /硬编码|不再采信/)
+})
+
 // ── 运行 ──────────────────────────────────────────────────────────────
 let pass = 0
 for (const t of tests) {

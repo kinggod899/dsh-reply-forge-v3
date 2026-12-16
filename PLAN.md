@@ -633,5 +633,24 @@ PASS）；会话格式仍 v4、默认 zstd、jsonl 后端 tracker/handle 结构�
 块级判定需真机复核。
 
 启动条件：0.3.0 正式版发布（或明确决定升级）。验收：0.2.2-rc.5 与 0.3.0
-两套宿主上门禁全绿（425 项 / `verify-host` 0 FAIL）+ 真机复核 +
+两套宿主上门禁全绿（443 项 / `verify-host` 0 FAIL）+ 真机复核 +
 `host-baseline.json` 登记 0.3.0。
+
+### 10.1 前期准备进展（2026-12-16，分支 `feat/dsh-0.3-compat-prep`，未合并）
+
+- **W1–W4 双形态适配代码已写出**：新增 `tests/host-session-kit.mjs`（能力探测：
+  有没有 `dsh-session-store` 包）；`tests/projection` / `migration-rename` /
+  `persistence`、`scripts/verify-host.mjs`、`scripts/repair-sessions.mjs` 改走该 kit。
+  在 0.2.2-rc.5 上全量门禁绿：18 套 / 443 项 + `verify-host` PASS 18 / WARN 9 / FAIL 0。
+- **0.3.0-rc.2 隔离实测**：`verify-host` 的 T1 契约面全部 PASS（含 4 个宿主门控套件中
+  projection 18 / ignorable 29 / migration-rename 5 通过；活会话投影来源判定识别
+  `Session.fromData(... { projections: this.projections })` → PASS），仅 persistence
+  套件因隔离目录缺 `koffi`（Windows durable rename 依赖）落盘失败——属环境不全，
+  待补装后复测。
+- **新增 `scripts/check-host-compat.mjs`**：升级前兼容性扫描（判定规则对齐宿主
+  `evaluatePluginCompatibility`，可选静态导入扫描）；`tests/check-host-compat.test.mjs`
+  16 项。本机实测：0.2.2-rc.5 全兼容（38 个依赖，0 不兼容）；0.3.0-rc.2 拒 11 个 +
+  dsh-better-sidebar 子路径硬伤（与手工精确扫描一致）。
+- **合并时机**：等 0.3.0 正式版发布后复测（`DSH_APP_ROOT` 指向正式版安装/提取树跑
+  `verify-host` + 4 个门控套件 + `check-host-compat --target 0.3.0`），再决定合并并
+  登记 `host-baseline.json`。

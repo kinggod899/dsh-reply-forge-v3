@@ -27,7 +27,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { findHostPackage, findHostSessionPackage, toFileUrl } from './host-pkg.mjs'
+import { loadHostPersistenceKit, loadHostSessionKit } from './host-session-kit.mjs'
 import { PATCH_EVENT_TYPE, buildPatchData } from '../src/patch-event.mjs'
 import { patchProjection } from '../.dsh-plugin/server/patch.mjs'
 import {
@@ -39,30 +39,26 @@ const tests = []
 function test(name, fn) { tests.push({ name, fn }) }
 
 // ── 宿主包定位（缺任何一件都 SKIP，不判失败）────────────────────────────
-const sessionPkg = findHostSessionPackage()
-const persistencePkg = findHostPackage('dsh-session-persistence')
-const jsonlPkg = findHostPackage('dsh-session-persistence-jsonl')
-const cordisPkg = findHostPackage('cordis')
-
-if (sessionPkg === null || persistencePkg === null || jsonlPkg === null || cordisPkg === null) {
+const kit = await loadHostPersistenceKit()
+if (kit === null) {
   console.log('  SKIP  找不到宿主包（dsh-session / dsh-session-persistence /')
   console.log('        dsh-session-persistence-jsonl / cordis），跳过持久化闭环测试')
   console.log('        （设 DSH_SESSION_PKG 等环境变量可强制启用）')
   console.log('\n全部通过（0 项执行，已跳过）')
   process.exit(0)
 }
+const sessionKit = await loadHostSessionKit()
+if (sessionKit === null) {
+  console.log('  SKIP  找不到宿主会话套件（dsh-session / dsh-session-store）')
+  console.log('\n全部通过（0 项执行，已跳过）')
+  process.exit(0)
+}
 
-const { Session, SessionId, SessionStore, SessionLogOffset } = await import(toFileUrl(sessionPkg))
-const { validateStoredEvents } = await import(toFileUrl(persistencePkg))
-// 导出形状按宿主版本分两种：真宿主（app.asar 提取）是命名导出
-// {apply, name, Config, JsonlCompressionSchema}；旧副本是 default 导出。
-// 两种都接——Cordis 的 ctx.plugin 认「带 apply 的对象」，整个模块命名空间即可。
-// （2026-10-21 首次对真宿主跑本套件时发现的形状差：default 导入拿到 undefined，
-//  报「invalid plugin, expect function or object with an "apply" method」。）
-const jsonlModule = await import(toFileUrl(jsonlPkg))
-const JsonlSessionPersistence = jsonlModule.default ?? jsonlModule
-const { Context } = await import(toFileUrl(cordisPkg))
-console.log('  宿主包：OK（cordis + jsonl 后端 + session store）\n')
+const {
+  Context, JsonlSessionPersistence, validateStoredEvents,
+  installStack, preparePersistedSession,
+} = kit
+console.log('  宿主包：OK（cordis + jsonl 后端 + session store，形态：' + kit.form + '）\n')
 
 const MODEL = { kind: 'model', provider: 'probe', model: 'probe' }
 const SYS = { kind: 'system-prompt' }
@@ -84,8 +80,7 @@ function assistantEventData(text, reasoning = '推理原文') {
 /** 在隔离 root 上装一个最小真 app。withShim=false 是负面对照组。 */
 async function makeApp(root, { withShim }) {
   const ctx = new Context()
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-  await ctx.plugin(SessionStore)
+  await installStack(ctx, { root, compression: 'zstd' })
   if (withShim) {
     // 复刻本插件 index.mjs 的关键动作：注册投影 + 装 ignorable shim。
     // 这里的 ctx 就是「真 Cordis 插件上下文」——reflect 可达性由它验证。
@@ -105,15 +100,9 @@ async function makeApp(root, { withShim }) {
   return ctx
 }
 
-/** 按 agent-loop 的顺序造一个被持久化的会话：prepare → create 写句柄 → enter → announce。 */
+/** 按 agent-loop 的顺序造一个被持久化的会话（0.2.x / 0.3.x 由 kit 分流）。 */
 async function makePersistedSession(ctx, sessionId, cwd) {
-  const sessions = ctx.get('sessions')
-  const persistence = ctx.get('sessionPersistence')
-  const session = sessions.prepare(sessionId, { meta: { cwd } })
-  const handle = await persistence.create(session.header)
-  sessions.enter(session)
-  sessions.announce(session)
-  return { session, handle }
+  return preparePersistedSession(ctx, sessionId, cwd)
 }
 
 /** 灌三条基础事件（system/user/assistant），返回 assistant 的 seq。 */
@@ -180,7 +169,12 @@ test('真 Cordis 上下文：ctx.reflect.get 拿得到 JSONL 后端，且 verify
   try {
     const persistence = ctx.get('sessionPersistence')
     assert.ok(persistence !== undefined, 'sessionPersistence 服务必须可达')
-    assert.equal(persistence.name, 'session-persistence-jsonl', '拿到的必须是 JSONL 后端')
+    // 0.2.x：实例 name = 'session-persistence-jsonl'；0.3.x：服务名是 'sessionPersistence'，
+    // 后端标签挪到 tracker.name。两处都认，但必须证明拿到的是 JSONL 后端。
+    assert.ok(
+      persistence.name === 'session-persistence-jsonl' || persistence.tracker?.name === 'session-persistence-jsonl',
+      `拿到的必须是 JSONL 后端（name=${persistence.name} / tracker=${persistence.tracker?.name}）`,
+    )
 
     const { session, handle } = await makePersistedSession(ctx, 'session-rf3-reach-1', cwd)
     assert.ok(handle !== undefined && handle.access === 'write', 'create 必须返回写句柄')
@@ -262,13 +256,13 @@ test('真链路：落盘后无投影冷恢复 → 不抛，伪造静默退回原
 
     // 重启等价物：用磁盘行做一次「没有投影」的全量回放
     const { header, events } = splitRows(rows)
-    const bare = Session.fromRestore(SessionId(session.id), events, header, SessionLogOffset(0), 'shared-frozen', [])
+    const bare = sessionKit.restoreSession({ id: session.id, seed: events, header, projections: [] })
     const assistant = bare.deriveMessages().filter(m => m?.role === 'assistant')[0]
     assert.ok(assistant !== undefined, '冷恢复必须能折叠出助手消息')
     assert.equal(assistant.content[1].text, '正文原文', '插件缺席时伪造必须静默失效（退回原文）')
 
     // 有投影的冷恢复：伪造仍在
-    const withProj = Session.fromRestore(SessionId(session.id), events, header, SessionLogOffset(0), 'shared-frozen', [patchProjection])
+    const withProj = sessionKit.restoreSession({ id: session.id, seed: events, header, projections: [patchProjection] })
     const forged = withProj.deriveMessages().filter(m => m?.role === 'assistant')[0]
     assert.equal(forged.content[1].text, '伪造正文', '有投影时冷恢复必须重现伪造')
   } finally {
