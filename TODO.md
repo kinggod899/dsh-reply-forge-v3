@@ -5,7 +5,16 @@
 > [使用说明.md](./使用说明.md)，深度开发日志在
 > 开发期工作区记忆目录（不随仓库分发），项目级记忆在 `.workbuddy-ai/memory/`。
 
-## 当前状态（2026-10-26 复核）
+## 当前状态（2026-12-16 复核）
+
+- **编辑器三处布局与配色修复已重做（12-16，PR #20 重做）**：深色下拉不可读 /
+  写入方式溢出 / 编辑框右侧超出。原 PR #20（@yuanzhoulv-314，head `6d53e48`）
+  于 12-11 因 main 重写历史（`7aed211` → `de8c73c`，树内容不变）无共同祖先、
+  直接合并三文件 add/add 冲突而被关闭；本次从 `de8c73c` cherry-pick（保留原作者
+  署名）+ 2 条回归钉子（client 96 → 98，测试总数 423 → 425，反向验证：回退实现
+  两条钉子精确变红）。门禁：`build-client --check` OK / `lint-flat` 0/0 / 17 套
+  全绿。仅动编辑器 CSS 与行结构，不触碰投影、写路径、事件类型、路由与持久化。
+  真机深色/浅色目视复核待用户确认。
 
 - **v3.4.2 已发行（10-26）**：GitHub Release
   https://github.com/kinggod899/dsh-reply-forge-v3/releases/tag/v3.4.2
@@ -234,6 +243,7 @@
 
 | 12 | **v3.4.2 发布**（BUG-7 刷新恢复原文 + BUG-8 新消息套用上一条伪造） | ✅ 已发布（10-26）：PR #18/#19 合并 → 文档收尾 `5b59e8a` → tag `v3.4.2` → GitHub Release id `424411960`（zip 1171084B / tgz 1108865B，与本地字节一致）→ npm `dist-tags.latest=3.4.2`（17 文件）→ fresh clone 终验通过 | 门禁：`build-client --check` OK / 423 项 17 套全绿 / `verify-host` PASS 27·WARN 0·FAIL 0。无宿主态执行 392 项（`projection` 整体 SKIP、`ignorable` 26/29）。终验：clone 到 tag 后 17 套全绿 + `npm install @3.4.2` 空缓存装出 17 文件、`client.js` 148960B 与仓库产物字节相同。README 中英两版测试口径同步 395→423 |
 | 13 | **awesome-dsh-plugin 条目钉版**：v3.2.0 → v3.4.2 | ⬜ 待提 PR | 上一轮 PR #8495（v3.1.0→v3.2.0）当时待合并，先确认其状态再提；`tarball:` 指向本仓 Release 的 `.tgz`，改完用 `curl -I` 验 200 |
+| BUG-9 | 编辑器三处布局与配色问题（深色下拉不可读、写入方式溢出、编辑框右侧超出） | ✅ 已修复（12-16，PR #20 重做，待真机目视复核） | 根因=宿主无全局 `box-sizing` reset 且不声明 `color-scheme`（用 `body[data-ds-dark-theme]` 切令牌）；修复=option 显式上色 + 暗色标记翻译成 `color-scheme`、写入方式独占一行 `.rf3-row` + `.rf3-select{min-width:0}`、textarea `box-sizing:border-box`；回归钉子 2 条（client 96→98，反向验证已做），测试总数 423→425；原 PR #20 因 main 重写历史无共同祖先无法直接合并，已 cherry-pick 重做并保留原作者署名 |
 
 ## 不可破的规则（改代码前必读）
 
