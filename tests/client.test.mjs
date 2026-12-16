@@ -1692,6 +1692,33 @@ test('新会话空快照的提示：在线说「还没登记进会话」，落�
     '落盘空清单保留原提示，实际：' + diskEditor.textContent)
 })
 
+test('写入方式：独占一行（不与目标下拉挤在同一 flex 行）', async () => {
+  const { doc, win, flush, msg, fetchImpl } = setup()
+  const mod = loadPlugin(doc, win, fetchImpl)
+  mod.apply({ effect: () => {} })
+  await tick(); flush()
+  const editor = openEditor(msg)
+  const sel = editor.querySelector('.rf3-mode')
+  const targets = editor.querySelector('.rf3-targets')
+  assert.ok(sel !== null, '编辑器必须有「写入方式」下拉框')
+  assert.ok(targets !== null, '编辑器必须有目标选择行')
+  assert.equal(targets.children.includes(sel), false,
+    '写入方式不能留在目标下拉行里：两个 select 固有宽度相加会顶穿右边界')
+  assert.equal(sel.parentElement.className, 'rf3-row',
+    '写入方式要独占一行 rf3-row，实际：' + sel.parentElement?.className)
+})
+
+test('编辑器布局与下拉配色关键样式不得回退', () => {
+  assert.ok(/\.rf3-editor textarea\{[^}]*box-sizing:border-box/.test(CODE),
+    'textarea 必须显式 box-sizing:border-box，否则 content-box 下 width:100% 会向右溢出 22px')
+  assert.ok(/\.rf3-select\{[^}]*min-width:0/.test(CODE),
+    '.rf3-select 必须 min-width:0，否则长 option 会把同一 flex 行的邻居顶出编辑器')
+  assert.ok(CODE.includes('body[data-ds-dark-theme] .rf3-select') && CODE.includes('color-scheme:dark'),
+    '必须把宿主暗色标记翻译成 color-scheme，原生下拉浮层才会跟着变深')
+  assert.ok(CODE.includes('var(--dsw-alias-bg-overlay, Canvas)') && CODE.includes('var(--dsw-alias-label-primary, CanvasText)'),
+    'option 必须显式上色（宿主令牌 + Canvas/CanvasText 回退）')
+})
+
 test('写入方式：默认自动，三选项齐备', async () => {
   const { doc, win, flush, msg, fetchImpl } = setup()
   const mod = loadPlugin(doc, win, fetchImpl)
