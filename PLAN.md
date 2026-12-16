@@ -642,11 +642,12 @@ PASS）；会话格式仍 v4、默认 zstd、jsonl 后端 tracker/handle 结构�
   有没有 `dsh-session-store` 包）；`tests/projection` / `migration-rename` /
   `persistence`、`scripts/verify-host.mjs`、`scripts/repair-sessions.mjs` 改走该 kit。
   在 0.2.2-rc.5 上全量门禁绿：18 套 / 443 项 + `verify-host` PASS 18 / WARN 9 / FAIL 0。
-- **0.3.0-rc.2 隔离实测**：`verify-host` 的 T1 契约面全部 PASS（含 4 个宿主门控套件中
-  projection 18 / ignorable 29 / migration-rename 5 通过；活会话投影来源判定识别
-  `Session.fromData(... { projections: this.projections })` → PASS），仅 persistence
-  套件因隔离目录缺 `koffi`（Windows durable rename 依赖）落盘失败——属环境不全，
-  待补装后复测。
+- **0.3.0-rc.2 隔离实测（补全 koffi 后）**：18 套 443 项全过 + `verify-host`
+  PASS 16 / WARN 9 / FAIL 0（WARN 全是版本基线漂移）；T1 契约面 split 形态全 PASS
+  （导出面、会话构造、投影注册、活会话投影来源识别 `Session.fromData(... {
+  projections: this.projections })`；4 个门控套件 projection 18 / persistence 5 /
+  ignorable 29 / migration-rename 5 全过）。此前 persistence 套件失败是隔离目录
+  缺 `koffi`（Windows durable rename 依赖）所致，属环境不全，补装后已复测通过。
 - **新增 `scripts/check-host-compat.mjs`**：升级前兼容性扫描（判定规则对齐宿主
   `evaluatePluginCompatibility`，可选静态导入扫描）；`tests/check-host-compat.test.mjs`
   16 项。本机实测：0.2.2-rc.5 全兼容（38 个依赖，0 不兼容）；0.3.0-rc.2 拒 11 个 +

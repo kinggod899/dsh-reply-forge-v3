@@ -44,6 +44,10 @@ https://github.com/kinggod899/dsh-reply-forge-v3/pull/21
   `--profile` / `--target` / `--dsh-root` / `--host-packages` / `--json`。
 - 测试：新增 `check-host-compat` 16 项；`verify-host` 自身 21 → 23 项（0.3.x 形态
   判定用例）；总数 425 → 443 项 / 18 套。
+- 实测：0.2.2-rc.5 全量门禁绿（18 套 443 项 + `verify-host` 0 FAIL）；0.3.0-rc.2 隔离
+  安装实跑同样 18 套 443 项全过 + `verify-host` PASS 16 / WARN 9 / FAIL 0（WARN 全是
+  版本基线漂移，等正式版登记 `host-baseline.json`）。真机项（路由 auth、前端 DOM）
+  与 SQLite 说明仍待 0.3.0 正式版。
 
 ## v3.4.2（2026-10-26）
 

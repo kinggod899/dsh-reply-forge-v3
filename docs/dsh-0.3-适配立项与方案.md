@@ -111,11 +111,15 @@
      套件 `verify-host.test.mjs` 21 → 23 项（新增 0.3.x 形态 PASS/FAIL 用例）。
    - 0.2.2-rc.5 全量门禁：`build-client --check` OK、`lint-flat` 0 ERROR / 0 WARN、
      18 套 / 443 项全过、`verify-host` PASS 18 / WARN 9 / FAIL 0。
-   - 0.3.0-rc.2 隔离实测：`verify-host` PASS 15 / WARN 9 / FAIL 1——T1 契约面全部 PASS
-     （导出面 split 形态、会话构造、投影注册、活会话投影来源、projection 18 /
-     ignorable 29 / migration-rename 5 全过）；唯一 FAIL 是 `persistence` 套件 5 项：
-     隔离目录 `koffi` 依赖缺失导致落盘失败（Windows durable rename 需要，属环境不全，
-     非适配代码问题）。待隔离环境补全后复测。
+   - 0.3.0-rc.2 隔离实测（补全 `koffi` 后）：18 套 443 项全过 + `verify-host`
+     PASS 16 / WARN 9 / FAIL 0（WARN 全是版本基线漂移，等正式版登记基线）。
+     T1 契约面 split 形态全 PASS：导出面（合并 `dsh-session` + `dsh-session-store`）、
+     会话构造（`checkSessionLog` + `ArraySessionData` + `Session.fromData`）、投影注册、
+     活会话投影来源（识别 `Session.fromData(... { projections: this.projections })`）；
+     4 个宿主门控套件 projection 18 / persistence 5 / ignorable 29 /
+     migration-rename 5 全过。注：首次实测时 `persistence` 5 项失败是隔离目录缺
+     `koffi`（Windows durable rename 依赖，npm 安装超时未装全）导致落盘失败，属环境
+     不全而非适配代码问题；补装后复测通过。
 
 2. **兼容性扫描脚本收进 `scripts/check-host-compat.mjs`**
    - 判定规则对齐宿主 `dsh-app-boot` 的 `evaluatePluginCompatibility`：`engines.dsh`
@@ -135,6 +139,5 @@
 
 3. **下一步（等 0.3.0 正式版）**
    - 用正式版隔离安装/提取树跑 `verify-host` + 4 个门控套件 + `check-host-compat --target 0.3.0`；
-   - 补齐 `koffi` 后复测 `persistence` 套件；
    - 做路由 auth 真机验证、SQLite 限制说明、前端 DOM 复核（W5–W8）；
    - 全部通过后合并 `feat/dsh-0.3-compat-prep` 并登记 `host-baseline.json`。
