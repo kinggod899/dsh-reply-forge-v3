@@ -2,6 +2,28 @@
 
 本项目的版本记录。每个正式版本的完整说明同步发布在 GitHub Releases。
 
+## 未发布（待定版本号）
+
+### 编辑器三处布局与配色修复（深色下拉可读 / 写入方式溢出 / 编辑框右侧超出）
+
+深色主题下伪造编辑器的三处显示问题，根因都在宿主 CSS 的两个事实：没有全局
+`box-sizing` reset、从不声明 `color-scheme`（用 `body[data-ds-dark-theme]` 切整套令牌）。
+
+- **目标下拉展开不可读**：原生 `<select>` 浮层不继承 select 底色，option 文字色却
+  继承浅色 → 系统浅底 + 插件浅字。修复：把宿主暗色标记翻译成 `color-scheme`，option
+  显式取 `--dsw-alias-bg-overlay` / `--dsw-alias-label-primary`，缺失时退回
+  `Canvas` / `CanvasText`；
+- **「写入方式」跑到编辑器右边界外**：`<select>` 固有宽度按最长 option 算，两个下拉
+  挤在同一 flex 行顶穿右边界。修复：写入方式移到独立一行 `.rf3-row`，`.rf3-select`
+  补 `min-width:0`；
+- **编辑框右侧溢出**：content-box 下 `width:100%` 再加 10px×2 内边距与 2px 边框 =
+  右溢 22px。修复：`.rf3-editor textarea` 补 `box-sizing:border-box`。
+
+来源：社区贡献 PR #20（@yuanzhoulv-314）。原 PR 因 main 重写历史无共同祖先无法
+直接合并而被关闭，本次从当前 main cherry-pick 重做（保留原作者署名）并补 2 条
+回归钉子（client 96 → 98，测试总数 423 → 425）。重做 PR：
+https://github.com/kinggod899/dsh-reply-forge-v3/pull/21
+
 ## v3.4.2（2026-10-26）
 
 ### 「明明是正常的伪造，刷新就恢复了」——修的是显示层，模型侧一直是好的
