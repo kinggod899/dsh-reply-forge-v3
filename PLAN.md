@@ -609,3 +609,29 @@ TODO.md「当前状态」。
 机制，只是把宿主已有 fork 能力搬到消息行上（若宿主界面只有会话级
 fork、没有按消息边界 fork，这个快捷键有边际价值；先确认主管道交互
 再决定，预计半小时的调研活）。
+
+## 10. DSH 0.3 适配（2026-12-16 立项，前期准备）
+
+**状态：已立项，当前不升级**（0.3.0 仍是 rc，本机宿主 0.2.2-rc.5 稳定可用）。
+详细方案、实证与工作项（W1–W8）见 [docs/dsh-0.3-适配立项与方案.md](./docs/dsh-0.3-适配立项与方案.md)。
+
+一句话结论：0.3.0 把 Session 插件拆了——`Session` / `SessionStore` /
+`appendPluginRecord` / `pluginRecordOf` 从 `dsh-session` 移到新包
+`dsh-session-store`；`Session.fromRestore` → `Session.fromData(data, { mode,
+projections })`；`Session.create` 移除；`dsh-session` 的 `./surface`、`./fork`
+子路径导出移除。但**插件运行时依赖的接口仍成立**：0.3.0-rc.2 隔离实跑
+`verify-host` 为 PASS 7 / WARN 11 / FAIL 7，FAIL 全在自检/测试代码的包引用
+（ignorable 套件 29/29 通过，投影注册面、持久化闸门正负对照、读侧双类型均
+PASS）；会话格式仍 v4、默认 zstd、jsonl 后端 tracker/handle 结构同 0.2.2。
+
+要改的是「升级自检的眼睛」：`tests/host-pkg.mjs`、4 个宿主门控套件、
+`scripts/verify-host.mjs`、`scripts/repair-sessions.mjs` 需做 0.2.x / 0.3.x
+双形态适配（能力探测优先，不硬编码版本号）。另有三处需真机确认/说明：
+0.3.0 `WebRoute.auth` 默认 `required`（浏览器会话 cookie；插件 3 条路由靠
+同源 fetch 带 cookie，需真机验证）；可选 SQLite 会话存储开启时落盘路径不
+适用；前端重构（React 19 / FenceCodeBlock 等）后正文 DOM 形状与 `classify`
+块级判定需真机复核。
+
+启动条件：0.3.0 正式版发布（或明确决定升级）。验收：0.2.2-rc.5 与 0.3.0
+两套宿主上门禁全绿（425 项 / `verify-host` 0 FAIL）+ 真机复核 +
+`host-baseline.json` 登记 0.3.0。

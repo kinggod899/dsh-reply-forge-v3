@@ -7,6 +7,13 @@
 
 ## 当前状态（2026-12-16 复核）
 
+- **DSH 0.3 适配已立项（12-16，当前不升级）**：前期调研与方案已完成 →
+  [docs/dsh-0.3-适配立项与方案.md](docs/dsh-0.3-适配立项与方案.md)。0.3.0-rc.2
+  隔离实跑 `verify-host`：PASS 7 / WARN 11 / FAIL 7（FAIL 全在自检/测试代码的
+  包引用，ignorable 套件 29/29 通过，运行时接口仍兼容）；本机已装 33 个插件
+  扫描：11 个会被 0.3.0-rc.2 拒绝加载、dsh-better-sidebar 代码级硬伤
+  （`@deepseek-ai/dsh-session/surface` 子路径被移除）。等 0.3.0 正式版再启动实施。
+
 - **编辑器三处布局与配色修复已合并（12-16，PR #21 → `bfd0a60`，重做自 PR #20，分支已删）**：深色下拉不可读 /
   写入方式溢出 / 编辑框右侧超出。原 PR #20（@yuanzhoulv-314，head `6d53e48`）
   于 12-11 因 main 重写历史（`7aed211` → `de8c73c`，树内容不变）无共同祖先、
@@ -243,6 +250,7 @@
 
 | 12 | **v3.4.2 发布**（BUG-7 刷新恢复原文 + BUG-8 新消息套用上一条伪造） | ✅ 已发布（10-26）：PR #18/#19 合并 → 文档收尾 `5b59e8a` → tag `v3.4.2` → GitHub Release id `424411960`（zip 1171084B / tgz 1108865B，与本地字节一致）→ npm `dist-tags.latest=3.4.2`（17 文件）→ fresh clone 终验通过 | 门禁：`build-client --check` OK / 423 项 17 套全绿 / `verify-host` PASS 27·WARN 0·FAIL 0。无宿主态执行 392 项（`projection` 整体 SKIP、`ignorable` 26/29）。终验：clone 到 tag 后 17 套全绿 + `npm install @3.4.2` 空缓存装出 17 文件、`client.js` 148960B 与仓库产物字节相同。README 中英两版测试口径同步 395→423 |
 | 13 | **awesome-dsh-plugin 条目钉版**：v3.2.0 → v3.4.2 | ⬜ 待提 PR | 上一轮 PR #8495（v3.1.0→v3.2.0）当时待合并，先确认其状态再提；`tarball:` 指向本仓 Release 的 `.tgz`，改完用 `curl -I` 验 200 |
+| 14 | **DSH 0.3 适配（立项·前期准备）** | ⏳ 已立项（12-16），**当前不升级**，等 0.3.0 正式版启动 | 方案：[docs/dsh-0.3-适配立项与方案.md](docs/dsh-0.3-适配立项与方案.md)；工作项 W1–W8：宿主包拆分（`dsh-session` → `dsh-session-store`、`fromRestore`→`fromData`、`Session.create` 移除）→ `tests/host-pkg.mjs` + 4 个宿主门控套件 + `verify-host` + `repair-sessions` 双版本适配；`WebRoute.auth` 默认 `required` 真机验证；SQLite 存储限制说明；`host-baseline.json` 登记 0.3.0。0.3.0-rc.2 实跑现状 PASS 7 / WARN 11 / FAIL 7（FAIL 全在自检代码包引用，ignorable 29/29 通过）。本机 33 插件扫描：11 个会被 0.3.0-rc.2 拒、dsh-better-sidebar 子路径硬伤、dsh-purge 路径失效（详见方案文档 §7） |
 | BUG-9 | 编辑器三处布局与配色问题（深色下拉不可读、写入方式溢出、编辑框右侧超出） | ✅ 已修复并合并（12-16，PR #21 → `bfd0a60`，重做自 PR #20，分支已删；用户真机确认） | 根因=宿主无全局 `box-sizing` reset 且不声明 `color-scheme`（用 `body[data-ds-dark-theme]` 切令牌）；修复=option 显式上色 + 暗色标记翻译成 `color-scheme`、写入方式独占一行 `.rf3-row` + `.rf3-select{min-width:0}`、textarea `box-sizing:border-box`；回归钉子 2 条（client 96→98，反向验证已做），测试总数 423→425；原 PR #20 因 main 重写历史无共同祖先无法直接合并，已 cherry-pick 重做并保留原作者署名 |
 
 ## 不可破的规则（改代码前必读）
