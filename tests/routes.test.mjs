@@ -754,6 +754,44 @@ test('写路由：目标块已有 patch → 拒绝磁盘改写（PATCHED_TARGET�
   rmSync(home, { recursive: true, force: true })
 })
 
+test('写路由：seq / blockIndex 必须是合法非负安全整数（拒收负数 / 小数 / NaN）', async () => {
+  const routes = mountRoutes()
+  for (const bad of [
+    { seq: -1, blockIndex: 0 },
+    { seq: 1.5, blockIndex: 0 },
+    { seq: 1, blockIndex: -1 },
+    { seq: 1, blockIndex: 0.5 },
+    { seq: null, blockIndex: 0 },
+  ]) {
+    const r = await callWrite(routes, {
+      body: { sessionId: SESSION_ID, ...bad, kind: 'text', newText: '新内容' },
+    })
+    assert.equal(r.status, 400, `非法参数应返回 400：${JSON.stringify(bad)}`)
+    assert.equal(r.body.ok, false)
+  }
+})
+
+test('写路由：请求体超过 2MB 上限返回 413', async () => {
+  const routes = mountRoutes()
+  const res = makeRes()
+  let destroyed = false
+  const listeners = {}
+  const req = {
+    method: 'POST',
+    url: WRITE_PATH,
+    headers: { 'x-rf3-forge': '1' },
+    on(type, fn) { (listeners[type] ??= []).push(fn); return req },
+    destroy() { destroyed = true },
+  }
+  routes[WRITE_PATH].handler(req, res)
+  const chunk = Buffer.alloc(2 * 1024 * 1024 + 1, 0x61)
+  for (const fn of listeners.data ?? []) fn(chunk)
+  await tick()
+  assert.equal(destroyed, true, '超限应立即 destroy 请求流')
+  assert.equal(res.statusCode, 413, '超限应返回 413 而非 400')
+  assert.equal(parse(res).error, 'body-too-large')
+})
+
 // 执行
 let failed = 0
 for (const t of tests) {

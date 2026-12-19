@@ -66,6 +66,11 @@ function query(req) {
   catch { return null }
 }
 
+/** 非负安全整数判定（seq / blockIndex 共用，排除 NaN / 负数 / 小数 / -0）。 */
+function isNonNegSafeInt(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0)
+}
+
 /** 请求里的 kind 归一化：缺省 text，非法值返回 null。 */
 function normalizeKind(value) {
   if (value === undefined || value === null || value === '') return 'text'
@@ -174,8 +179,7 @@ export function registerRoutes(webServer, sessions) {
       }
       const seq = Number(seqRaw)
       const blockIndex = Number(blockRaw)
-      if (Number.isSafeInteger(seq) === false || seq < 0
-        || Number.isSafeInteger(blockIndex) === false || blockIndex < 0) {
+      if (isNonNegSafeInt(seq) === false || isNonNegSafeInt(blockIndex) === false) {
         json(res, 400, { ok: false, error: 'seq and blockIndex must be non-negative integers' }); return
       }
       const kind = normalizeKind(params.get('kind'))
@@ -236,8 +240,8 @@ export function registerRoutes(webServer, sessions) {
           if (b.newText.length > MAX_TEXT_CHARS) {
             json(res, 413, { ok: false, error: 'newText too long' }); return
           }
-          if (typeof b.seq !== 'number' || typeof b.blockIndex !== 'number') {
-            json(res, 400, { ok: false, error: 'seq and blockIndex required' }); return
+          if (isNonNegSafeInt(b.seq) === false || isNonNegSafeInt(b.blockIndex) === false) {
+            json(res, 400, { ok: false, error: 'seq and blockIndex must be non-negative integers' }); return
           }
           const kind = normalizeKind(b.kind)
           if (kind === null) { json(res, 400, { ok: false, error: 'kind must be text or reasoning' }); return }
@@ -315,7 +319,8 @@ export function registerRoutes(webServer, sessions) {
           })
         }
       }).catch(error => {
-        json(res, 400, { ok: false, error: String((error && error.message) || error) })
+        const msg = String((error && error.message) || error)
+        json(res, msg === 'body-too-large' ? 413 : 400, { ok: false, error: msg })
       })
     },
   })

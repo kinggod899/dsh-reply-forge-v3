@@ -475,8 +475,8 @@ function keepComposerFocus(doc) {
       if (ticks > 6) { stop(); return }
       const active = doc.activeElement ?? null
       if (active !== null && active !== doc.body) { stop(); return }
-      const el = typeof doc.querySelector === 'function' ? doc.querySelector(COMPOSER_INPUT_SELECTOR) : null
-      if (el === null) { stop(); return }
+      const { el } = pickComposerTarget(doc)
+      if (el === null || typeof el.focus !== 'function') { stop(); return }
       try { el.focus({ preventScroll: true }) } catch { /* 忽略 */ }
       window.setTimeout(tick, 120)
     }
@@ -1571,6 +1571,9 @@ function openBlockEditor(block, getSessionId, prefs, docOverride) {
       status.textContent = '定位不到这条回复，无法写入。'
       return
     }
+    // 快照请求发出这一刻的文本：异步请求在途时用户若继续编辑输入框，
+    // 成功后同步覆盖与渲染必须用实际提交的版本，而非改动后的最新值。
+    const submittedText = area.value
     forgeAttempt += 1
     status.textContent = forgeAttempt > 1 ? '正在重试（第 ' + forgeAttempt + ' 次）…' : '正在写入…'
     saveRecord.disabled = true
@@ -1581,7 +1584,7 @@ function openBlockEditor(block, getSessionId, prefs, docOverride) {
       blockIndex: match.blockIndex,
       // v3：块种类一起带上，思维链与正文走同一条路。
       kind: match.kind ?? 'text',
-      newText: area.value,
+      newText: submittedText,
       expectText: match.text,
       // 用户在「写入方式」里选的那条路：auto 由宿主先试在线、再落盘；
       // live / disk 是显式指定，宿主不替用户改主意（失败就如实报错）。
@@ -1609,12 +1612,12 @@ function openBlockEditor(block, getSessionId, prefs, docOverride) {
       // 本节点不该跟着变。
       if (pickedForeign !== true) {
         const fp = taken.get(block) ?? fingerprint(original)
-        setOverride(sessionId, fp, area.value)
+        setOverride(sessionId, fp, submittedText)
         // 先关编辑器交还焦点，再就地重写消息块。反过来做的话，抹块时焦点
         // 还落在编辑器里，焦点会掉到 <body>——真机表现是「写完伪造后输入框
         // 打不了字、没有光标，点一下 + 添加文件才能继续输入」。
         closeEditorOnBlock(doc, block, { hadFocusAtClick })
-        applyOverride(block, area.value, prefs, doc)
+        applyOverride(block, submittedText, prefs, doc)
         attachBar(block, doc, getSessionId, prefs, match)
       } else {
         closeEditorOnBlock(doc, block, { hadFocusAtClick })
@@ -2155,11 +2158,11 @@ function scan(getSessionId, prefs, docOverride) {
   const texts = blocks.map(ownText)
   const fps = new Map()
   const counts = new Map()
-  for (const block of blocks) {
-    const fp = fingerprint(ownText(block))
+  blocks.forEach((block, i) => {
+    const fp = fingerprint(texts[i])
     fps.set(block, fp)
     counts.set(fp, (counts.get(fp) ?? 0) + 1)
-  }
+  })
 
   // 落盘定位：把页面上这一批块与磁盘块配对。记录没拉到就全部按「未定位」处理，
   // 落盘出口禁用——不猜位置。
@@ -2390,6 +2393,10 @@ export function apply(ctx) {
     // 放在 stripInjectedUI 之后：它内部的 closeEditor 也可能再装上保险丝，
     // 拆除必须保证最终是解除状态，否则停用后还留一个全局 keydown 监听。
     disarmTypingGuard()
+    sessionsRef = null
+    scheduleScanRef = null
+    refreshRecordRef = null
+    domSignatureNowRef = () => ''
     styleEl.remove()
   }, 'dsh-reply-forge-v3: teardown')
 

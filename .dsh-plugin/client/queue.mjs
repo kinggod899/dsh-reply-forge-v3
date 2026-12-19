@@ -162,7 +162,7 @@ export function hasPendingEcho(session, bubbleText) {
  * @param {unknown} session ISession
  * @returns {unknown[] | null} null = 读不到投影（不是空队列）
  */
-export function readInboxProjection(session) {
+function readInboxNextStep(session) {
   try {
     const projections = session === null || session === undefined ? undefined : session.projections
     if (projections === null || projections === undefined) return null
@@ -172,11 +172,16 @@ export function readInboxProjection(session) {
     if (typeof face.getSnapshot !== 'function') return null
     const normalized = normalizeInbox(face.getSnapshot())
     if (normalized === null) return null
-    return normalized.nextStep.filter(isPendingUserRow)
+    return normalized.nextStep
   } catch {
     // 投影读失败与「队列为空」是两回事，但都只能让上层提示稍后再试。
     return null
   }
+}
+
+export function readInboxProjection(session) {
+  const rows = readInboxNextStep(session)
+  return rows === null ? null : rows.filter(isPendingUserRow)
 }
 
 /**
@@ -206,19 +211,7 @@ export function readInbox(session) {
  * @returns {unknown[] | null} null = 读不到投影（不是空队列）
  */
 export function readInboxRows(session) {
-  try {
-    const projections = session === null || session === undefined ? undefined : session.projections
-    if (projections === null || projections === undefined) return null
-    if (typeof projections.faceOf !== 'function') return null
-    const face = projections.faceOf(INBOX_KEY)
-    if (face === null || face === undefined) return null
-    if (typeof face.getSnapshot !== 'function') return null
-    const normalized = normalizeInbox(face.getSnapshot())
-    if (normalized === null) return null
-    return normalized.nextStep
-  } catch {
-    return null
-  }
+  return readInboxNextStep(session)
 }
 
 /**

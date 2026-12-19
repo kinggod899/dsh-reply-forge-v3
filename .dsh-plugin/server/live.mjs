@@ -15,7 +15,7 @@
 // 业务失败一律返回 `{ok:false, code}` 而不是抛：路由层要拿 code 做分支。
 
 import { PATCH_EVENT_TYPE, buildPatchData, listBlocks, readBlock } from '../../src/patch-event.mjs'
-import { APPEND_UNSAFE, WRITER_NOT_ROUTED, ensureIgnorableShim, verifySessionWriter } from './ignorable.mjs'
+import { verifySessionWriter } from './ignorable.mjs'
 
 /** 失败码 → 给用户看的中文原因。 */
 const REASON = {
@@ -170,9 +170,8 @@ export function forgeLive(sessions, req) {
   //    日志（会话打不开）。标记由 ignorable.mjs 在持久化写句柄上补。
   //    这里做**每会话核验**：只证明「钩子挂上了」不够——必须确认这个会话的
   //    写句柄真的存在、且当前生效的 persistContiguous 确实被我们包着。
+  //    verifySessionWriter 内部会先调 ensureIgnorableShim 并核验后端实例一致性，
   //    核不过就拒绝写入，绝不把用户的会话写坏。详见 ignorable.mjs 文件头。
-  const shim = ensureIgnorableShim()
-  if (shim.ok !== true) return fail(APPEND_UNSAFE, { detail: shim.reason })
   const writer = verifySessionWriter(req.sessionId)
   if (writer.ok !== true) return fail(writer.code, { detail: writer.reason })
 

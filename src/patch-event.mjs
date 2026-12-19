@@ -59,7 +59,7 @@ const KIND_TO_BLOCK_TYPE = {
 }
 
 /** 会话记录 block.type → 对外的块种类。 */
-function kindOfBlockType(type) {
+export function kindOfBlockType(type) {
   if (type === 'text') return 'text'
   if (type === 'reasoning' || type === 'thinking') return 'reasoning'
   return null

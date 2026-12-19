@@ -19,6 +19,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
+import { kindOfBlockType } from './patch-event.mjs'
 
 /**
  * zstd 帧魔数。磁盘字节序是 28 B5 2F FD，注意 readUInt32LE 是**小端**读，
@@ -216,8 +217,7 @@ export function assistantEditableBlocks(events, kinds = ['text']) {
     content.forEach((block, blockIndex) => {
       if (block === null || typeof block !== 'object') return
       if (typeof block.text !== 'string') return
-      const kind = block.type === 'text' ? 'text'
-        : (block.type === 'reasoning' || block.type === 'thinking') ? 'reasoning' : null
+      const kind = kindOfBlockType(block.type)
       if (kind === null || want.has(kind) === false) return
       out.push({ seq: typeof ev.seq === 'number' ? ev.seq : null, blockIndex, kind, text: block.text })
     })

@@ -2481,6 +2481,73 @@ test('BUG-7 补充：记录后到 → 覆盖在键被纠正后补渲染', async 
     '记录到达、键纠正之后必须把覆盖渲染出来，实际：' + mdOf(page.msg).textContent.slice(0, 80))
 })
 
+test('写入伪造在途时修改输入框：本地覆盖与页面渲染仍用实际提交的快照文本', async () => {
+  const SUBMITTED = '这是点击写入伪造时真正提交出去的版本，必须与模型采信保持一致。'
+  const UNSUBMITTED = '这是请求尚未返回时用户又继续打出来的未提交草稿。'
+  const doc = createDocument()
+  const storage = {}
+  const { window: win, flush } = createWindow({ storage, pathname: '/s/test-session' })
+  const conv = mk('div')
+  conv.setAttribute('data-slot', 'main.conversation')
+  conv.setAttribute('data-conversation-session', 'test-session')
+  const msg = mk('div', 'Kwoi6G_body')
+  msg.append(mk('p', '', ORIGINAL))
+  conv.append(msg)
+  doc.body.append(conv)
+
+  let resolveForge = null
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url).includes('/session/forge')) {
+      const payload = JSON.parse(init.body)
+      return await new Promise(resolve => {
+        resolveForge = () => resolve({
+          ok: true,
+          status: 200,
+          async json() {
+            return { ok: true, mode: 'live', target: { seq: payload.seq, blockIndex: payload.blockIndex, kind: payload.kind } }
+          },
+        })
+      })
+    }
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          ok: true,
+          mode: 'live',
+          blocks: [{ seq: 7, blockIndex: 0, kind: 'text', text: ORIGINAL, rawText: ORIGINAL }],
+          patched: [],
+        }
+      },
+    }
+  }
+
+  const mod = loadPlugin(doc, win, fetchImpl)
+  mod.apply({ effect: () => {} })
+  await tick(); flush()
+
+  const editor = openEditor(msg)
+  const area = editor.querySelectorAll('textarea')[0]
+  area.value = SUBMITTED
+  const primary = editor.querySelectorAll('button').find(b => b.textContent === '写入伪造')
+  assert.ok(primary !== undefined)
+  primary.click() // 第一步：显示确认行
+  primary.click() // 第二步：发出异步 forgeRecord
+  assert.ok(typeof resolveForge === 'function', 'forgeRecord 应该已经发出并处于在途状态')
+
+  // 模拟请求在途期间用户修改了输入框内容
+  area.value = UNSUBMITTED
+  resolveForge()
+  await tick(); await tick(); flush()
+
+  const table = JSON.parse(storage['dsh-reply-forge-v3:test-session'] ?? '{}')
+  const entry = Object.values(table)[0]
+  assert.equal(entry?.text, SUBMITTED, 'localStorage 覆盖必须保存实际提交的文本')
+  assert.ok(mdOf(msg).textContent.includes('真正提交出去的版本'), '页面渲染必须显示实际提交的文本')
+  assert.equal(mdOf(msg).textContent.includes('未提交草稿'), false, '页面渲染不得显示未提交的草稿')
+})
+
 // 执行（异步：落盘链路要走 promise）
 let failed = 0
 for (const t of tests) {

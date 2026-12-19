@@ -186,17 +186,22 @@ export function ignorableShimState() {
  * 自愈只重置后端相关状态，**保留 shimCtx**（重置的语义是测试用的全清）。
  * @returns {{ok:boolean, reason:string, handles:number, hooks:string[]}}
  */
-export function ensureIgnorableShim() {
+function ensureShimWithBackend() {
   if (shim.ok === true) {
     const current = resolveBackend()
-    if (current === shimBackend) return shim
+    if (current === shimBackend) return { state: shim, backend: current }
     // 后端被换掉了：忘掉旧 tracker，重装到新实例（ctx 要留着，否则重装时
     // 解析不到新服务）
     const ctx = shimCtx
     resetIgnorableShim()
     shimCtx = ctx
   }
-  return tryInstall()
+  const state = tryInstall()
+  return { state, backend: shimBackend }
+}
+
+export function ensureIgnorableShim() {
+  return ensureShimWithBackend().state
 }
 
 /**
@@ -303,13 +308,13 @@ export function verifySessionWriter(sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') {
     return { ok: false, code: APPEND_UNSAFE, reason: 'sessionId 不合法，无法核验写句柄' }
   }
-  const state = ensureIgnorableShim()
+  const { state, backend } = ensureShimWithBackend()
   if (state.ok !== true) {
     return { ok: false, code: APPEND_UNSAFE, reason: state.reason }
   }
   const tracker = shimTracker
-  // ensureIgnorableShim 里已经锁定了 tracker；这里再确认它没被换成别的。
-  if (looksLikeTracker(tracker) === false || tracker !== resolveBackend()?.tracker) {
+  // ensureShimWithBackend 里已经核验并锁定了 backend/tracker；这里再确认它没被换成别的。
+  if (looksLikeTracker(tracker) === false || tracker !== backend?.tracker) {
     return { ok: false, code: APPEND_UNSAFE, reason: '宿主持久化后端实例在安装后发生了变化，拒绝在线写入' }
   }
   const handle = tracker.writers.get(sessionId)

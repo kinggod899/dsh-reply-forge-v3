@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync, renameSync, copyFileSync, existsSync, stat
 import { createHash } from 'node:crypto'
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { scanZstdFrames, readSessionEvents } from './session-log.mjs'
-import { projectedTextsOf } from './patch-event.mjs'
+import { kindOfBlockType, projectedTextsOf } from './patch-event.mjs'
 
 /** 正文指纹：规范化空白后取 sha256 前 16 位（与内容一一对应即可寻址）。 */
 export function fingerprint(text) {
@@ -51,8 +51,7 @@ export function assistantEditableBlockRefs(event, kinds = ['text']) {
   content.forEach((block, i) => {
     if (block === null || typeof block !== 'object') return
     if (typeof block.text !== 'string') return
-    const kind = block.type === 'text' ? 'text'
-      : (block.type === 'reasoning' || block.type === 'thinking') ? 'reasoning' : null
+    const kind = kindOfBlockType(block.type)
     if (kind === null || want.has(kind) === false) return
     out.push({ blockIndex: i, kind, text: block.text, fingerprint: fingerprint(block.text) })
   })
@@ -234,8 +233,11 @@ export function forgeSession(file, opts) {
   }
   if (existsSync(file) === false) throw new Error('会话文件不存在：' + file)
 
-  const originalEvents = readSessionEvents(file)
   const loaded = loadLines(file)
+  const originalEventCount = loaded.lines.reduce(
+    (n, ln) => n + (ln.bad === false && ln.text.trim() !== '' ? 1 : 0),
+    0,
+  )
   const kinds = Array.isArray(opts.kinds) && opts.kinds.length > 0 ? opts.kinds : ['text']
   const where = { fingerprint: opts.fingerprint, match: opts.match, kinds }
   if (typeof opts.seq === 'number') { where.seq = opts.seq; where.blockIndex = opts.blockIndex }
@@ -318,7 +320,7 @@ export function forgeSession(file, opts) {
   try {
     renameSync(tmp, file)
     const verify = selfVerify(file, {
-      eventCount: originalEvents.length,
+      eventCount: originalEventCount,
       newText: opts.newText,
       oldText: targets.length === 1 ? oldText : undefined,
       kinds: [...new Set(targets.map(t => t.kind))],

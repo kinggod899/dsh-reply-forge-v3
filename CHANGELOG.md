@@ -2,7 +2,19 @@
 
 本项目的版本记录。每个正式版本的完整说明同步发布在 GitHub Releases。
 
-## 未发布（待定版本号）
+## v3.4.3（2026-12-19）
+
+### 代码审查优化与边界加固
+
+- **修复异步写入竞态**：`runForge()` 发送前快照 `area.value`，请求返回后同步本地覆盖与页面渲染统一使用提交时的快照文本，避免请求在途期间继续编辑输入框把未提交草稿写入覆盖表与页面；
+- **路由参数校验统一**：抽出 `isNonNegSafeInt()`，`/session/forge` 与 `/session/lineage` 统一拦截负数、小数、`NaN`、`-0`；请求体超 2MB 上限（`body-too-large`）改为返回 HTTP `413`（原为 `400`）；
+- **焦点守候与热重载清理**：`keepComposerFocus()` 改为复用 `pickComposerTarget(doc).el`（多输入框候选时择优）；`ctx.effect` 卸载回调重置模块级引用（`sessionsRef` / `scheduleScanRef` / `refreshRecordRef` / `domSignatureNowRef`）；
+- **消除热路径冗余与重复逻辑**：
+  - `forgeSession()` 去掉多余的 `readSessionEvents(file)`，直接从 `loadLines(file)` 统计有效事件数，落盘写入少读盘和 zstd 解压一次全文件；
+  - `scan()` 计算指纹重数时复用已算好的 `texts[i]`，不再重复调用 `ownText(block)`；
+  - `forgeLive()` 去掉重复的 `ensureIgnorableShim()`，`ignorable.mjs` 内收口为 `ensureShimWithBackend()`，稳态在线写入从 3 次 `resolveBackend()` 降为 1 次；
+  - `patch-event.mjs` 导出 `kindOfBlockType()`，由 `session-log.mjs` 与 `session-write.mjs` 共用；`queue.mjs` 抽出私有 `readInboxNextStep(session)` 复用；
+- 新增 3 条回归测试（routes +2、client +1），测试总数 **425 → 428**（17 套全绿）。
 
 ### 编辑器三处布局与配色修复（深色下拉可读 / 写入方式溢出 / 编辑框右侧超出）
 
